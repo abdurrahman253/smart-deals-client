@@ -6,16 +6,35 @@ const MyBids = () => {
     const { user } = useContext(AuthContext);
     const [bids, setBids] = useState([])
 
+
+
     useEffect(() => {
-        if (user?.email) {
-            fetch(`http://localhost:3000/bids?email=${user.email}`)
-                .then(res => res.json())
-                .then(data => {
-                    // console.log(data);
-                    setBids(data.result);
-                })
-        }
-    }, [user?.email])
+  const fetchBids = async () => {
+    if (!user?.email) return;
+
+    // ✅ Get Firebase token
+    const token = await user.getIdToken();
+
+    const res = await fetch(`http://localhost:3000/bids?email=${user.email}`, {
+      headers: {
+        authorization: `Bearer ${token}`, 
+      },
+    });
+
+    if (!res.ok) {
+      console.error("Failed to fetch bids:", res.statusText);
+      setBids([]);
+      return;
+    }
+
+    const data = await res.json();
+    setBids(data.result || []);
+  };
+
+  fetchBids();
+}, [user?.email]);
+
+
 
     const handleDeleteBid = (_id) => {
   Swal.fire({

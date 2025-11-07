@@ -16,6 +16,7 @@ import ProductDetails from './Components/ProductDetails.jsx';
 import AddProduct from './Components/AddProduct.jsx';
 import PrivateRoute from './Routes/PrivateRoute.jsx';
 import UpdateProduct from './Components/UpdateProduct.jsx';
+import MyDownloads from './Components/MyDownloads.jsx';
 
 const router = createBrowserRouter([
   {
@@ -45,9 +46,23 @@ const router = createBrowserRouter([
           <PrivateRoute>
             <ProductDetails />
           </PrivateRoute>
-        ),
-        loader: ({ params }) =>
-          fetch(`http://localhost:3000/products/${params.id}`),
+        )
+      },
+      {
+        path: "/myProducts",
+        element: (
+          <PrivateRoute>
+            <MyProducts />
+          </PrivateRoute>
+        )
+      },
+      {
+        path: "/my-downloads",
+        element: (
+          <PrivateRoute>
+            <MyDownloads/>
+          </PrivateRoute>
+        )
       },
       {
         path: "updateProduct/:id",

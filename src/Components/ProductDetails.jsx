@@ -11,38 +11,189 @@ import {
   TrendingUp,
   Award,
   Shield,
+  Pencil,
+  Download,
+  Trash2,
+  Tags,
+  PackageCheck,
 } from "lucide-react";
-import { Link, useLoaderData, useNavigate } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
 import { AuthContext } from "../Contexts/AuthContext";
 import Swal from "sweetalert2";
+import toast from "react-hot-toast";
+
 
 const ProductDetails = () => {
   const { user } = useContext(AuthContext);
-  const data = useLoaderData();
-  const product = data?.result || data;
   const navigate = useNavigate();
   const bidModalRef = useRef(null);
-  const { _id: productId } = useLoaderData();
   const [bids, setBids] = useState([]);
-
-  // console.log("Loaded product data:", product);
+  const { id } = useParams();
+  const [loading, setLoading] = useState(true);
+  const [product, setProduct] = useState(null);
+  const [refetch, setRefetch] = useState(false);
 
   useEffect(() => {
     window.scrollTo(0, 0);
   }, []);
 
   useEffect(() => {
-    fetch(`http://localhost:3000/products/bids/${productId}`)
+    fetch(`http://localhost:3000/products/bids/${id}`)
       .then((res) => res.json())
       .then((data) => {
-      //  console.log("bids for this product", data);
-       if (Array.isArray(data)) {
-       setBids(data.result);
-      } else {
-         setBids([]);
-       }
+        if (data.result && Array.isArray(data.result)) {
+          setBids(data.result);
+        } else {
+          setBids([]);
+        }
+      })
+      .catch((err) => {
+        console.error("Error fetching bids:", err);
+        setBids([]);
       });
-  }, [productId]);
+  }, [ id]);
+
+  // Fetch product details
+  useEffect(() => {
+    fetch(`http://localhost:3000/products/${id}`, {
+      headers: {
+        authorization: `Bearer ${user.accessToken}`,
+      },
+    })
+      .then((res) => res.json())
+      .then((data) => {
+        setProduct(data.result);
+        console.log("Api called!");
+        console.log(data);
+        setLoading(false);
+      })
+      .catch((err) => {
+        console.error("Error fetching product:", err);
+        setLoading(false);
+      });
+  }, [user, id, refetch]);
+
+  const handleDelete = () => {
+    Swal.fire({
+      title: "Are you sure?",
+      text: "You won't be able to revert this!",
+      icon: "warning",
+      showCancelButton: true,
+      confirmButtonColor: "#3085d6",
+      cancelButtonColor: "#d33",
+      confirmButtonText: "Yes, delete it!",
+    }).then((result) => {
+      if (result.isConfirmed) {
+        fetch(`http://localhost:3000/products/${product._id}`, {
+          method: "DELETE",
+          headers: {
+            "Content-Type": "application/json",
+          },
+        })
+          .then((res) => res.json())
+          .then((data) => {
+            navigate("/allProducts");
+            Swal.fire({
+              title: "Deleted!",
+              text: "Your product has been deleted successfully.",
+              icon: "success",
+            });
+          })
+          .catch((err) => {
+            console.error(err);
+          });
+      }
+    });
+  };
+
+  const handleBidModalOpen = () => {
+    bidModalRef.current.showModal();
+  };
+
+  const handleBidSubmit = (e) => {
+    e.preventDefault();
+    const name = e.target.name.value;
+    const email = e.target.email.value;
+    const contact = e.target.contact.value;
+    const bid = parseInt(e.target.bid.value);
+
+    const submittedBid = {
+      product: id,
+      buyer_name: name,
+      buyer_email: email,
+      buyer_image:
+        user?.photoURL || "https://i.ibb.co/L8T65H3/default-user-icon.jpg",
+      buyer_contact: contact,
+      bid_price: bid,
+      status: "pending",
+    };
+
+    fetch("http://localhost:3000/bids", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(submittedBid),
+    })
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.insertedId) {
+          bidModalRef.current.close();
+          Swal.fire({
+            position: "top",
+            icon: "success",
+            title: "Your bid has been placed successfully!",
+            showConfirmButton: false,
+            timer: 1500,
+          });
+
+          const finalBidForState = { ...submittedBid, _id: data.insertedId };
+
+          setBids((prevBids) => {
+            const newBids = [...prevBids, finalBidForState].sort(
+              (a, b) => b.bid_price - a.bid_price
+            );
+            return newBids;
+          });
+        }
+      })
+      .catch((error) => console.error("Bid submission failed:", error));
+  };
+  const handleDownload = () => {
+    if (!product?._id) return toast.error("Product not found!");
+
+    const downloadData = {
+      name: product.title,
+      downloads: product.downloads,
+      created_by: product.email,
+      description: product.description,
+      thumbnail: product.image,
+      created_at: new Date(),
+      downloaded_by: user.email,
+    };
+
+    fetch(`http://localhost:3000/downloads/${product._id}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(downloadData),
+    })
+      .then((res) => res.json())
+      .then(() => {
+        toast.success("Product downloaded successfully!");
+        setRefetch(!refetch);
+      })
+      .catch((err) => console.error("Download failed:", err));
+  };
+
+
+  if (loading) {
+    return (
+      <div className="flex flex-col items-center justify-center h-screen space-y-3">
+        <div className="w-14 h-14 border-4 border-t-transparent border-indigo-600 rounded-full animate-spin"></div>
+        <p className="text-indigo-600 font-semibold tracking-wide animate-pulse">
+          Loading, please wait...
+        </p>
+      </div>
+    );
+  }
 
   if (!product) {
     return (
@@ -64,98 +215,8 @@ const ProductDetails = () => {
   }
 
   const isSeller = user && user.email === product.email;
-  const highestBid = bids.length > 0 ? Math.max(...bids.map((b) => b.bid_price)) : 0;
-
-  const handleDelete = () => {
-    Swal.fire({
-      title: "Are you sure?",
-      text: "You won't be able to revert this!",
-      icon: "warning",
-      showCancelButton: true,
-      confirmButtonColor: "#3085d6",
-      cancelButtonColor: "#d33",
-      confirmButtonText: "Yes, delete it!",
-    }).then((result) => {
-      if (result.isConfirmed) {
-        fetch(`http://localhost:3000/products/${product._id}`, {
-          method: "DELETE",
-          headers: {
-            "Content-Type": "application/json",
-          },
-        })
-          .then((res) => res.json())
-          .then((data) => {
-            // console.log(data);
-            navigate("/allProducts");
-            Swal.fire({
-              title: "Deleted!",
-              text: "Your product has been deleted successfully.",
-              icon: "success",
-            });
-          })
-          .catch((err) => {
-            console.error(err);
-          });
-      }
-    });
-  };
-
-  const handleBidModalOpen = () => {
-    bidModalRef.current.showModal();
-  };
-
-const handleBidSubmit = (e) => {
-    e.preventDefault();
-    const name = e.target.name.value;
-    const email = e.target.email.value;
-    const contact = e.target.contact.value;
-    const bid = parseInt(e.target.bid.value);
-
-    // 1. Define the base bid object
-    const submittedBid = {
-     product: productId,
-      buyer_name: name,
-     buyer_email: email,
-     buyer_image:
-     user?.photoURL || "https://i.ibb.co/L8T65H3/default-user-icon.jpg",
-     buyer_contact: contact,
-     bid_price: bid,
-     status: "pending",
-   };
-
-  //  console.log("Submitting Bid:", submittedBid);
-
-   fetch("http://localhost:3000/bids", {
-   method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(submittedBid),
-    })
-    .then((res) => res.json())
-    .then((data) => {
-       if (data.insertedId) {
-    bidModalRef.current.close();
-    Swal.fire({
-    position: "top",
-    icon: "success",
-    title: "Your bid has been placed successfully!",
-    showConfirmButton: false,
-    timer: 1500,
-  });
-
-    // 2. Create the final bid object for state update
-   const finalBidForState = { ...submittedBid, _id: data.insertedId };
-
-    // 3. Update the state
-   setBids((prevBids) => {
-        // Sort bids from highest to lowest bid_price
-    const newBids = [...prevBids, finalBidForState].sort((a, b) => b.bid_price - a.bid_price);
-    return newBids;
-   });
-  }
-})
-
-   .catch((error) => console.error("Bid submission failed:", error));
-  };
+  const highestBid =
+    bids.length > 0 ? Math.max(...bids.map((b) => b.bid_price)) : 0;
 
   return (
     <div className="bg-gradient-to-b from-base-200 to-base-100 min-h-screen">
@@ -306,19 +367,42 @@ const handleBidSubmit = (e) => {
             {/* Right: Product Info */}
             <div className="p-6 sm:p-8 lg:p-12 flex flex-col">
               <div className="flex-1 space-y-6">
-                <div>
-                  <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold text-gray-900 leading-tight mb-4">
-                    {product.title}
-                  </h1>
-                  <div className="flex flex-wrap gap-2">
-                    <div className="badge badge-outline badge-lg">
-                      {product.category || "General"}
-                    </div>
-                    <div className="badge badge-outline badge-lg">
-                      {product.condition || "Used"}
-                    </div>
-                  </div>
-                </div>
+              <div className="space-y-4 border-b pb-4">
+  {/* Product Title (Main focus) */}
+  <h1 className="text-4xl md:text-5xl font-extrabold text-gray-900 tracking-tight">
+    {product.title}
+  </h1>
+
+  {/* Details Row (Simple and clean) */}
+  <div className="flex items-center gap-4 text-sm text-gray-600 font-medium">
+    
+    {/* Category */}
+    <div className="flex items-center gap-1">
+      <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
+      </svg>
+      <span>{product.category || "General"}</span>
+    </div>
+    
+    {/* Condition */}
+    <span className="text-gray-400">|</span>
+    <div className="flex items-center gap-1">
+      <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
+      </svg>
+      <span>{product.condition || "Used"}</span>
+    </div>
+    
+    {/* Downloads/Views (Highlighted) */}
+    <span className="text-gray-400">|</span>
+    <div className="flex items-center gap-1 font-semibold text-indigo-600">
+      <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+      </svg>
+      <span>{product.downloads} Downloads</span>
+    </div>
+  </div>
+</div>
 
                 {/* Price Card */}
                 <div className="bg-gradient-to-br from-primary/5 to-primary/10 rounded-2xl p-6 border-2 border-primary/20">
@@ -428,14 +512,34 @@ const handleBidSubmit = (e) => {
                     </button>
                   )}
 
-                  <div className="grid grid-cols-2 gap-3">
+                  <div className="grid grid-cols-3 gap-4 mt-4">
+                    {/* Update Button */}
                     <Link
                       to={`/updateProduct/${product._id}`}
-                      className="btn btn-outline btn-info"
+                      title="Edit this product"
+                      className="flex items-center justify-center gap-2 py-2 px-4 rounded-full bg-gradient-to-r from-sky-500 to-indigo-500 text-white font-semibold shadow-md hover:scale-105 hover:shadow-lg transition-transform duration-200"
                     >
+                      <Pencil size={18} />
                       Update
                     </Link>
-                    <button onClick={handleDelete} className="btn btn-outline btn-error">
+
+                    {/* Download Button */}
+                    <button
+                      onClick={handleDownload}
+                      title="Download product details"
+                      className="flex items-center justify-center gap-2 py-2 px-4 rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 text-white font-semibold shadow-md hover:scale-105 hover:shadow-lg transition-transform duration-200"
+                    >
+                      <Download size={18} />
+                      Download
+                    </button>
+
+                    {/* Delete Button */}
+                    <button
+                      onClick={handleDelete}
+                      title="Delete this product"
+                      className="flex items-center justify-center gap-2 py-2 px-4 rounded-full bg-gradient-to-r from-rose-500 to-red-600 text-white font-semibold shadow-md hover:scale-105 hover:shadow-lg transition-transform duration-200"
+                    >
+                      <Trash2 size={18} />
                       Delete
                     </button>
                   </div>
@@ -474,7 +578,9 @@ const handleBidSubmit = (e) => {
                       </p>
                       <p className="flex items-center gap-2 truncate">
                         <Mail className="w-3 h-3 flex-shrink-0" />
-                        <span className="truncate">{product.email || "N/A"}</span>
+                        <span className="truncate">
+                          {product.email || "N/A"}
+                        </span>
                       </p>
                     </div>
                   </div>
@@ -506,7 +612,9 @@ const handleBidSubmit = (e) => {
                 <h3 className="text-2xl sm:text-3xl font-bold text-gray-900 flex items-center gap-3">
                   <TrendingUp className="w-8 h-8 text-primary" />
                   Active Bids
-                  <span className="badge badge-primary badge-lg">{bids.length}</span>
+                  <span className="badge badge-primary badge-lg">
+                    {bids.length}
+                  </span>
                 </h3>
               </div>
 
